@@ -8,7 +8,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.os.Build
-import android.icu.util.PersianCalendar
+import android.icu.util.Calendar as IcuCalendar
 import android.icu.util.TimeZone
 import java.util.Calendar
 import java.util.Locale
@@ -197,44 +197,69 @@ class ReminderReceiver : BroadcastReceiver() {
                         }
                     }
                     found ?: return
-                }
-                "ماهانه", "سالیانه" -> {
+                }"ماهانه", "سالیانه" -> {
                     val anchor = runCatching { JalaliDate.parse(date) }.getOrNull() ?: return
-                    val persian = PersianCalendar(TimeZone.getTimeZone(TEHRAN_ZONE)).apply {
+                    val persian = IcuCalendar.getInstance(
+                        TimeZone.getTimeZone(TEHRAN_ZONE),
+                        Locale.forLanguageTag("fa-IR-u-ca-persian")
+                    ).apply {
                         clear()
-                        set(PersianCalendar.YEAR, anchor.year)
-                        set(PersianCalendar.MONTH, anchor.month - 1)
-                        set(PersianCalendar.DAY_OF_MONTH, 1)
-                        set(PersianCalendar.HOUR_OF_DAY, hour)
-                        set(PersianCalendar.MINUTE, minute)
-                        set(PersianCalendar.SECOND, 0)
-                        set(PersianCalendar.MILLISECOND, 0)
+                        set(IcuCalendar.YEAR, anchor.year)
+                        set(IcuCalendar.MONTH, anchor.month - 1)
+                        set(IcuCalendar.DAY_OF_MONTH, 1)
+                        set(IcuCalendar.HOUR_OF_DAY, hour)
+                        set(IcuCalendar.MINUTE, minute)
+                        set(IcuCalendar.SECOND, 0)
+                        set(IcuCalendar.MILLISECOND, 0)
                     }
+
                     fun setClampedAnchorDay() {
-                        val lastDay = persian.getActualMaximum(PersianCalendar.DAY_OF_MONTH)
-                        persian.set(PersianCalendar.DAY_OF_MONTH, anchor.day.coerceAtMost(lastDay))
+                        val lastDay = persian.getActualMaximum(IcuCalendar.DAY_OF_MONTH)
+                        persian.set(
+                            IcuCalendar.DAY_OF_MONTH,
+                            anchor.day.coerceAtMost(lastDay)
+                        )
                     }
+
                     setClampedAnchorDay()
+
                     if (advance || persian.timeInMillis <= now) {
-                        persian.set(PersianCalendar.DAY_OF_MONTH, 1)
-                        if (repeat == "ماهانه") persian.add(PersianCalendar.MONTH, 1)
-                        else persian.add(PersianCalendar.YEAR, 1)
+                        persian.set(IcuCalendar.DAY_OF_MONTH, 1)
+                        if (repeat == "ماهانه") {
+                            persian.add(IcuCalendar.MONTH, 1)
+                        } else {
+                            persian.add(IcuCalendar.YEAR, 1)
+                        }
                         setClampedAnchorDay()
                     }
+
                     while (persian.timeInMillis <= now) {
-                        persian.set(PersianCalendar.DAY_OF_MONTH, 1)
-                        if (repeat == "ماهانه") persian.add(PersianCalendar.MONTH, 1)
-                        else persian.add(PersianCalendar.YEAR, 1)
+                        persian.set(IcuCalendar.DAY_OF_MONTH, 1)
+                        if (repeat == "ماهانه") {
+                            persian.add(IcuCalendar.MONTH, 1)
+                        } else {
+                            persian.add(IcuCalendar.YEAR, 1)
+                        }
                         setClampedAnchorDay()
                     }
+
                     persian.timeInMillis
                 }
+
                 "یک‌بار" -> {
-                    val target = runCatching { JalaliDate.toGregorian(date) }.getOrNull() ?: return
+                    val target = runCatching {
+                        JalaliDate.toGregorian(date)
+                    }.getOrNull() ?: return
+
                     val candidate = Calendar.getInstance(zone, Locale.ROOT).apply {
                         clear()
                         set(target.year, target.month - 1, target.day, hour, minute, 0)
                         set(Calendar.MILLISECOND, 0)
+                    }
+
+                    if (candidate.timeInMillis <= now) return
+                    candidate.timeInMillis
+                }
                     }
                     if (candidate.timeInMillis <= now) return
                     candidate.timeInMillis
