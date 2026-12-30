@@ -255,11 +255,22 @@ class ReminderReceiver : BroadcastReceiver() {
                         clear()
                         set(target.year, target.month - 1, target.day, hour, minute, 0)
                         set(Calendar.MILLISECOND, 0)
-                    }
+                 "یک‌بار" -> {
+    val target = runCatching {
+        JalaliDate.toGregorian(date)
+    }.getOrNull() ?: return
 
-                    if (candidate.timeInMillis <= now) return
-                    candidate.timeInMillis
-                }
+    val candidate = Calendar.getInstance(zone, Locale.ROOT).apply {
+        clear()
+        set(target.year, target.month - 1, target.day, hour, minute, 0)
+        set(Calendar.MILLISECOND, 0)
+    }
+
+    if (candidate.timeInMillis <= now) return
+    candidate.timeInMillis
+}
+
+else -> return
                     }
                     if (candidate.timeInMillis <= now) return
                     candidate.timeInMillis
