@@ -8,8 +8,6 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.os.Build
-import android.icu.util.PersianCalendar
-import android.icu.util.TimeZone
 import java.util.Calendar
 import java.util.Locale
 
@@ -93,7 +91,12 @@ class ReminderReceiver : BroadcastReceiver() {
                 ) 1 else 0
                 val fullName = listOf(values[2], values[3]).filter { it.isNotBlank() }.joinToString(" ")
                 val message = "🎂 تولد ${age.coerceAtLeast(0)} سالگی ${fullName} مبارک! برایتان سلامتی، شادی و موفقیت آرزو داریم."
-                notify(context, BIRTHDAY_NOTIFICATION_BASE + (employeeId.toInt() and 0x7fff), "🎂 تولد ${fullName} مبارک", message)
+                notify(
+                    context,
+                    BIRTHDAY_NOTIFICATION_BASE + (employeeId.toInt() and 0x7fff),
+                    "🎂 تولد ${fullName} مبارک",
+                    message
+                )
             }
         }
 
@@ -118,7 +121,10 @@ class ReminderReceiver : BroadcastReceiver() {
             val db = FinanceDb(context)
             db.reminders().filter { it[6] == "1" }.forEach { row ->
                 val id = row[0].toIntOrNull() ?: return@forEach
-                val intent = reminderIntent(context, id, row[1], row[2], row[3], row[4], row[5], row.getOrNull(7).orEmpty())
+                val intent = reminderIntent(
+                    context, id, row[1], row[2], row[3], row[4], row[5],
+                    row.getOrNull(7).orEmpty()
+                )
                 schedule(context, intent, row[3], row[4], row[5], row.getOrNull(7).orEmpty())
             }
             scheduleBirthday(context)
@@ -165,17 +171,19 @@ class ReminderReceiver : BroadcastReceiver() {
             advance: Boolean = false
         ) {
             val timeParts = time.trim().split(":")
-            val hour = timeParts.getOrNull(0)?.toIntOrNull()?.takeIf { it in 0..23 } ?: return
-            val minute = timeParts.getOrNull(1)?.toIntOrNull()?.takeIf { it in 0..59 } ?: return
             if (timeParts.size != 2) return
+            val hour = timeParts[0].toIntOrNull()?.takeIf { it in 0..23 } ?: return
+            val minute = timeParts[1].toIntOrNull()?.takeIf { it in 0..59 } ?: return
 
             val zone = java.util.TimeZone.getTimeZone(TEHRAN_ZONE)
             val now = System.currentTimeMillis()
             val nextMillis: Long = when (repeat) {
                 "روزانه" -> {
                     val candidate = Calendar.getInstance(zone, Locale.ROOT).apply {
-                        set(Calendar.HOUR_OF_DAY, hour); set(Calendar.MINUTE, minute)
-                        set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+                        set(Calendar.HOUR_OF_DAY, hour)
+                        set(Calendar.MINUTE, minute)
+                        set(Calendar.SECOND, 0)
+                        set(Calendar.MILLISECOND, 0)
                         if (advance || timeInMillis <= now) add(Calendar.DAY_OF_YEAR, 1)
                     }
                     candidate.timeInMillis
@@ -185,13 +193,19 @@ class ReminderReceiver : BroadcastReceiver() {
                         .filter { it in Calendar.SUNDAY..Calendar.SATURDAY }.toSet()
                     if (selectedDays.isEmpty()) return
                     val base = Calendar.getInstance(zone, Locale.ROOT).apply {
-                        set(Calendar.HOUR_OF_DAY, hour); set(Calendar.MINUTE, minute)
-                        set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+                        set(Calendar.HOUR_OF_DAY, hour)
+                        set(Calendar.MINUTE, minute)
+                        set(Calendar.SECOND, 0)
+                        set(Calendar.MILLISECOND, 0)
                     }
                     var found: Long? = null
                     for (offset in 0..7) {
-                        val candidate = (base.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, offset) }
-                        if (candidate.get(Calendar.DAY_OF_WEEK) in selectedDays && candidate.timeInMillis > now) {
+                        val candidate = (base.clone() as Calendar).apply {
+                            add(Calendar.DAY_OF_YEAR, offset)
+                        }
+                        if (candidate.get(Calendar.DAY_OF_WEEK) in selectedDays &&
+                            candidate.timeInMillis > now
+                        ) {
                             found = candidate.timeInMillis
                             break
                         }
@@ -200,33 +214,57 @@ class ReminderReceiver : BroadcastReceiver() {
                 }
                 "ماهانه", "سالیانه" -> {
                     val anchor = runCatching { JalaliDate.parse(date) }.getOrNull() ?: return
-                    val persian = PersianCalendar(TimeZone.getTimeZone(TEHRAN_ZONE)).apply {
+                    // ICU selects the Persian calendar from the locale; Android has no
+                    // android.icu.util.PersianCalendar class.
+                    val persian = android.icu.util.Calendar.getInstance(
+                        android.icu.util.TimeZone.getTimeZone(TEHRAN_ZONE),
+                        Locale.forLanguageTag("fa-IR-u-ca-persian")
+                    ).apply {
                         clear()
-                        set(PersianCalendar.YEAR, anchor.year)
-                        set(PersianCalendar.MONTH, anchor.month - 1)
-                        set(PersianCalendar.DAY_OF_MONTH, 1)
-                        set(PersianCalendar.HOUR_OF_DAY, hour)
-                        set(PersianCalendar.MINUTE, minute)
-                        set(PersianCalendar.SECOND, 0)
-                        set(PersianCalendar.MILLISECOND, 0)
+                        set(android.icu.util.Calendar.YEAR, anchor.year)
+                        set(android.icu.util.Calendar.MONTH, anchor.month - 1)
+                        set(android.icu.util.Calendar.DAY_OF_MONTH, 1)
+                        set(android.icu.util.Calendar.HOUR_OF_DAY, hour)
+                        set(android.icu.util.Calendar.MINUTE, minute)
+                        set(android.icu.util.Calendar.SECOND, 0)
+                        set(android.icu.util.Calendar.MILLISECOND, 0)
                     }
+
                     fun setClampedAnchorDay() {
-                        val lastDay = persian.getActualMaximum(PersianCalendar.DAY_OF_MONTH)
-                        persian.set(PersianCalendar.DAY_OF_MONTH, anchor.day.coerceAtMost(lastDay))
+                        val lastDay = persian.getActualMaximum(
+                            android.icu.util.Calendar.DAY_OF_MONTH
+                        )
+                        persian.set(
+                            android.icu.util.Calendar.DAY_OF_MONTH,
+                            anchor.day.coerceAtMost(lastDay)
+                        )
                     }
+
                     setClampedAnchorDay()
                     if (advance || persian.timeInMillis <= now) {
-                        persian.set(PersianCalendar.DAY_OF_MONTH, 1)
-                        if (repeat == "ماهانه") persian.add(PersianCalendar.MONTH, 1)
-                        else persian.add(PersianCalendar.YEAR, 1)
+                        persian.set(android.icu.util.Calendar.DAY_OF_MONTH, 1)
+                        if (repeat == "ماهانه") {
+                            persian.add(android.icu.util.Calendar.MONTH, 1)
+                        } else {
+                            persian.add(android.icu.util.Calendar.YEAR, 1)
+                        }
                         setClampedAnchorDay()
                     }
-                    while (persian.timeInMillis <= now) {
-                        persian.set(PersianCalendar.DAY_OF_MONTH, 1)
-                        if (repeat == "ماهانه") persian.add(PersianCalendar.MONTH, 1)
-                        else persian.add(PersianCalendar.YEAR, 1)
+
+                    // Guard against malformed calendar data or unexpected ICU behavior.
+                    val maxAdvances = if (repeat == "ماهانه") 2400 else 500
+                    var advances = 0
+                    while (persian.timeInMillis <= now && advances < maxAdvances) {
+                        persian.set(android.icu.util.Calendar.DAY_OF_MONTH, 1)
+                        if (repeat == "ماهانه") {
+                            persian.add(android.icu.util.Calendar.MONTH, 1)
+                        } else {
+                            persian.add(android.icu.util.Calendar.YEAR, 1)
+                        }
                         setClampedAnchorDay()
+                        advances++
                     }
+                    if (persian.timeInMillis <= now) return
                     persian.timeInMillis
                 }
                 "یک‌بار" -> {
