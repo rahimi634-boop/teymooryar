@@ -1,17 +1,11 @@
-package ir.modiryar.app
 
-import ir.modiryar.app.data.Employee
+package ir.modiryar.app
 
 enum class EmployeeImportMode {
     ADD,
     REPLACE,
     UPDATE
 }
-
-data class ImportedEmployee(
-    val employee: Employee,
-    val values: List<String>
-)
 
 val employeeImportFieldNames = listOf(
     "کد ملی",
@@ -40,93 +34,74 @@ val employeeImportFieldNames = listOf(
     "شماره شبا"
 )
 
+data class ImportedEmployee(
+    val values: List<String>
+) {
+    val nationalCode: String
+        get() = values[0]
+
+    val personnelCode: String
+        get() = values[1]
+}
+
 fun importedEmployee(row: List<String>): ImportedEmployee? {
-    if (row.size < 24) return null
+    if (row.size < employeeImportFieldNames.size) return null
 
     val values = row.take(24).map { it.trim() }
-    val nationalCode = values[0]
 
-    if (nationalCode.isBlank()) return null
+    if (values[0].isBlank()) return null
+    if (values[16].isNotBlank() && values[16].toIntOrNull() == null) {
+        return null
+    }
 
-    val childrenCount = values[16].toIntOrNull() ?: 0
-
-    val employee = Employee(
-        nationalCode = nationalCode,
-        personnelCode = values[1],
-        firstName = values[2],
-        lastName = values[3],
-        fatherName = values[4],
-        gender = values[5],
-        phone = values[6],
-        education = values[7],
-        fieldOfStudy = values[8],
-        jobTitle = values[9],
-        schoolCode = values[10],
-        birthCity = values[11],
-        birthDateJalali = values[12],
-        hireDateJalali = values[13],
-        workplace = values[14],
-        maritalStatus = values[15],
-        childrenCount = childrenCount,
-        insuranceType = values[17],
-        serviceRecord = values[18],
-        isargariStatus = values[19],
-        currentStatus = values[20],
-        organizationalUnit = values[21],
-        accountNumber = values[22],
-        iban = values[23]
-    )
-
-    return ImportedEmployee(employee, values)
+    return ImportedEmployee(values)
 }
 
 fun mergeImportedEmployee(
-    old: Employee,
+    old: List<String>,
     imported: ImportedEmployee,
     selectedFields: Set<Int>,
     clearEmpty: Boolean
-): Employee {
-    val v = imported.values
+): List<String> {
+    val result = MutableList(24) { index ->
+        old.getOrElse(index) { "" }
+    }
 
-    fun value(index: Int, oldValue: String): String {
-        if (index !in selectedFields) return oldValue
-        val incoming = v[index]
-        return if (incoming.isBlank() && !clearEmpty) {
-            oldValue
-        } else {
-            incoming
+    selectedFields.forEach { index ->
+        if (index !in 0..23) return@forEach
+
+        val incoming = imported.values[index]
+
+        if (incoming.isNotBlank() || clearEmpty) {
+            result[index] = incoming
         }
     }
 
-    val childrenValue = when {
-        16 !in selectedFields -> old.childrenCount
-        v[16].isBlank() && !clearEmpty -> old.childrenCount
-        else -> v[16].toIntOrNull() ?: 0
-    }
+    return result
+}
 
-    return old.copy(
-        personnelCode = value(1, old.personnelCode),
-        firstName = value(2, old.firstName),
-        lastName = value(3, old.lastName),
-        fatherName = value(4, old.fatherName),
-        gender = value(5, old.gender),
-        phone = value(6, old.phone),
-        education = value(7, old.education),
-        fieldOfStudy = value(8, old.fieldOfStudy),
-        jobTitle = value(9, old.jobTitle),
-        schoolCode = value(10, old.schoolCode),
-        birthCity = value(11, old.birthCity),
-        birthDateJalali = value(12, old.birthDateJalali),
-        hireDateJalali = value(13, old.hireDateJalali),
-        workplace = value(14, old.workplace),
-        maritalStatus = value(15, old.maritalStatus),
-        childrenCount = childrenValue,
-        insuranceType = value(17, old.insuranceType),
-        serviceRecord = value(18, old.serviceRecord),
-        isargariStatus = value(19, old.isargariStatus),
-        currentStatus = value(20, old.currentStatus),
-        organizationalUnit = value(21, old.organizationalUnit),
-        accountNumber = value(22, old.accountNumber),
-        iban = value(23, old.iban)
-    )
+fun normalizeEmployeeDigits(value: String): String =
+    value.map { c ->
+        when (c) {
+            in '۰'..'۹' -> ('0'.code + c.code - '۰'.code).toChar()
+            in '٠'..'٩' -> ('0'.code + c.code - '٠'.code).toChar()
+            else -> c
+        }
+    }.joinToString("")
+
+fun employeeNationalCodeIsValid(value: String): Boolean {
+    val code = normalizeEmployeeDigits(value).trim()
+
+    if (code.length != 10 || !code.all { it.isDigit() }) return false
+    if (code.all { it == code[0] }) return false
+
+    val check = code[9].digitToInt()
+    val sum = (0..8).sumOf { index ->
+        code[index].digitToInt() * (10 - index)
+    }
+    val remainder = sum % 11
+
+    val expected = if (remainder < 2) remainder else 11 - remainder
+
+    return check == expected
 }
